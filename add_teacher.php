@@ -1,0 +1,201 @@
+<?php
+require_once 'auth_check.php';
+require_once 'db.php';
+require_once 'lang_ar.php';
+
+// التأكد من أن المستخدم الحالي أدمن فقط (إدارة المعلمين)
+checkRole(['admin']);
+
+$message = "";
+
+// ==========================================
+// 1. إضافة معلّم جديد (CREATE)
+// ==========================================
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_teacher'])) {
+    $username = trim($_POST['username'] ?? '');
+    $email    = trim($_POST['email'] ?? '');
+    $password = $_POST['password'] ?? '';
+    $role     = 'teacher'; // دور المعلم
+
+    if (!empty($username) && !empty($email) && !empty($password)) {
+        // تشفير كلمة المرور للحماية
+        $hashed_password = password_hash($password, PASSWORD_DEFAULT);
+
+        try {
+            $stmt = $conn->prepare("INSERT INTO users (username, email, password, role) VALUES (?, ?, ?, ?)");
+            $stmt->bind_param("ssss", $username, $email, $hashed_password, $role);
+
+            if ($stmt->execute()) {
+                $message = '<div class="alert alert-success alert-dismissible fade show">تم تسجيل المعلم بنجاح!<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>';
+            }
+            $stmt->close();
+        } catch (mysqli_sql_exception $e) {
+            // كشف خطأ التكرار (Code 1062)
+            if ($e->getCode() === 1062) {
+                $message = '<div class="alert alert-danger alert-dismissible fade show">خطأ: اسم المستخدم أو البريد الإلكتروني مستخدم بالفعل!<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>';
+            } else {
+                $message = '<div class="alert alert-danger alert-dismissible fade show">حدث خطأ أثناء الإضافة: ' . htmlspecialchars($e->getMessage()) . '<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>';
+            }
+        }
+    } else {
+        $message = '<div class="alert alert-warning alert-dismissible fade show">يرجى ملء كافة الحقول المطلوبة.<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>';
+    }
+}
+
+// ==========================================
+// 2. حذف معلّم (DELETE)
+// ==========================================
+if (isset($_GET['delete'])) {
+    $teacher_id = (int)$_GET['delete'];
+    
+    // عدم إمكانية حذف حسابك الحالي بنفسك
+    if (isset($_SESSION['user_id']) && $_SESSION['user_id'] == $teacher_id) {
+        $message = '<div class="alert alert-danger alert-dismissible fade show">لا يمكنك حذف حسابك الذي تسجل الدخول به حالياً!<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>';
+    } else {
+        $stmt = $conn->prepare("DELETE FROM users WHERE id = ? AND role = 'teacher'");
+        $stmt->bind_param("i", $teacher_id);
+        if ($stmt->execute()) {
+            $message = '<div class="alert alert-success alert-dismissible fade show">تم حذف المعلم بنجاح.<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>';
+        }
+        $stmt->close();
+    }
+}
+
+// ==========================================
+// 3. جلب قائمة المعلمين (READ)
+// ==========================================
+$teachers_result = $conn->query("SELECT * FROM users WHERE role = 'teacher' ORDER BY id DESC");
+?>
+
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>إدارة المعلمين - <?= $lang['system_name'] ?? 'نظام إدارة المدرسة' ?></title>
+
+    <!-- Bootstrap 5 RTL -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.rtl.min.css">
+    <!-- Google Font (Cairo) -->
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        body { font-family: 'Cairo', sans-serif; background-color: #f8f9fa; }
+    </style>
+</head>
+<body>
+
+<!-- شريط الملاحة Top Navbar -->
+<nav class="navbar navbar-expand-lg navbar-dark bg-primary shadow-sm mb-4">
+    <div class="container">
+        <a class="navbar-brand fw-bold" href="dashboard.php">🎓 <?= $lang['system_name'] ?? 'نظام المدرسة' ?></a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="navbarNav">
+            <ul class="navbar-nav me-auto">
+                <li class="nav-item"><a class="nav-link" href="dashboard.php"><i class="fa-solid fa-chart-line me-1"></i> لوحة التحكم</a></li>
+                <li class="nav-item"><a class="nav-link" href="index.php"><i class="fa-solid fa-users me-1"></i> إدارة الطلاب</a></li>
+                <li class="nav-item"><a class="nav-link" href="attendance.php"><i class="fa-solid fa-calendar-check me-1"></i> كشف الحضور</a></li>
+                <li class="nav-item"><a class="nav-link active fw-bold" href="add_teacher.php"><i class="fa-solid fa-chalkboard-user me-1"></i> المعلمون</a></li>
+            </ul>
+            <div class="d-flex align-items-center text-white gap-3">
+                <span>مرحباً، <strong><?= htmlspecialchars($_SESSION['username'] ?? 'مدير') ?></strong></span>
+                <a href="logout.php" class="btn btn-sm btn-outline-light"><i class="fa-solid fa-right-from-bracket"></i> خروج</a>
+            </div>
+        </div>
+    </div>
+</nav>
+
+<div class="container my-4">
+
+    <?= $message ?>
+
+    <div class="row g-4">
+        <!-- نموذج إضافة معلم جديد (Form) -->
+        <div class="col-lg-4">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-primary text-white py-3">
+                    <h5 class="fw-bold mb-0"><i class="fa-solid fa-user-plus me-2"></i>إضافة معلم جديد</h5>
+                </div>
+                <div class="card-body p-4">
+                    <form method="POST" action="add_teacher.php">
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">اسم المستخدم (Username)</label>
+                            <input type="text" name="username" class="form-control" placeholder="أدخل اسم المستخدم" required>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">البريد الإلكتروني</label>
+                            <input type="email" name="email" class="form-control" placeholder="teacher@example.com" required>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">كلمة المرور</label>
+                            <input type="password" name="password" class="form-control" placeholder="••••••••" required>
+                        </div>
+
+                        <button type="submit" name="add_teacher" class="btn btn-primary w-100 fw-bold py-2 mt-2">
+                            <i class="fa-solid fa-check me-1"></i> حفظ وإضافة المعلم
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- جدول قائمة المعلمين الحاليين (Table) -->
+        <div class="col-lg-8">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white py-3">
+                    <h5 class="fw-bold mb-0 text-secondary"><i class="fa-solid fa-chalkboard-user me-2"></i>قائمة المعلمين المسجلين</h5>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0 text-center">
+                            <thead class="table-dark">
+                                <tr>
+                                    <th>#</th>
+                                    <th>اسم المستخدم</th>
+                                    <th>البريد الإلكتروني</th>
+                                    <th>الصلاحية</th>
+                                    <th>الإجراءات</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php if ($teachers_result && $teachers_result->num_rows > 0): ?>
+                                    <?php while ($teacher = $teachers_result->fetch_assoc()): ?>
+                                        <tr>
+                                            <td>#<?= $teacher['id'] ?></td>
+                                            <td class="fw-semibold text-primary"><?= htmlspecialchars($teacher['username']) ?></td>
+                                            <td><?= htmlspecialchars($teacher['email']) ?></td>
+                                            <td><span class="badge bg-success">معلم</span></td>
+                                            <td>
+                                                <a href="add_teacher.php?delete=<?= $teacher['id'] ?>" 
+                                                   class="btn btn-sm btn-outline-danger" 
+                                                   onclick="return confirm('هل أنت متأكد من رغبتك في حذف هذا المعلم؟');">
+                                                    <i class="fa-solid fa-trash me-1"></i> حذف
+                                                </a>
+                                            </td>
+                                        </tr>
+                                    <?php endwhile; ?>
+                                <?php else: ?>
+                                    <tr>
+                                        <td colspan="5" class="text-center py-4 text-muted">لا يوجد معلمون مسجلون حتى الآن.</td>
+                                    </tr>
+                                <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<!-- Bootstrap 5 JS -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
